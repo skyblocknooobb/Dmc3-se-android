@@ -16,8 +16,15 @@ jobs:
 
       - name: Setup Android NDK 28
         run: |
-          echo "ANDROID_NDK_HOME=/usr/local/lib/android/sdk/ndk/28.2.13676358" >> "$GITHUB_ENV"
-          test -d /usr/local/lib/android/sdk/ndk/28.2.13676358
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          NDK_VER="28.2.13676358"
+          NDK_PATH="$SDK/ndk/$NDK_VER"
+          if [ ! -d "$NDK_PATH" ]; then
+            yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+            "$SDK/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VER"
+          fi
+          echo "ANDROID_NDK_HOME=$NDK_PATH" >> "$GITHUB_ENV"
+          test -d "$NDK_PATH"
 
       - name: Cross-compile SDL3 (arm64-v8a, 16KB aligned)
         run: |
@@ -49,7 +56,7 @@ jobs:
 
       - name: Configure & build DXVK D3D9 (arm64-v8a)
         env:
-          PKG_CONFIG_LIBDIR: /home/runner/work/Dmc3-se-android/Dmc3-se-android/build-sdl3-install/lib/pkgconfig
+          PKG_CONFIG_LIBDIR: ${{ github.workspace }}/build-sdl3-install/lib/pkgconfig
         run: |
           sed "s|@NDK@|$ANDROID_NDK_HOME|g" runtime/gfx/meson-android-arm64.txt.in > /tmp/meson-arm64.txt
           meson setup build-dxvk third_party/dxvk \
