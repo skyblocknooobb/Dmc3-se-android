@@ -1,12 +1,15 @@
 package com.dmc3recomp.gfx
 
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.provider.Settings
 import android.view.Gravity
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -40,7 +43,7 @@ class M4Activity : AppCompatActivity(), SurfaceHolder.Callback {
         val overlay = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(0x99000000.toInt())
-            setPadding(24, 16, 24, 16)
+            setPadding(36, 72, 24, 16)
         }
         hudText = TextView(this).apply {
             setTextColor(Color.WHITE)
@@ -77,25 +80,39 @@ class M4Activity : AppCompatActivity(), SurfaceHolder.Callback {
 
     override fun surfaceCreated(holder: SurfaceHolder) {
         if (!started.compareAndSet(false, true)) return
-        val soFile = resolveGameSo()
-        val exeFile = resolveExe()
-        if (!soFile.exists()) {
-            hudText.text = "Put libdmc3game.so in /sdcard/Download/"
+        if (!Environment.isExternalStorageManager()) {
+            hudText.text = "Grant All files access, then reopen M4"
+            startActivity(Intent(
+                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:$packageName")
+            ))
             return
         }
-        if (!exeFile.exists()) {
-            hudText.text = "Missing: ${exeFile.absolutePath}"
-            return
-        }
-        val ok = NativeM4.nativeStart(
-            holder.surface, soFile.absolutePath, exeFile.absolutePath,
-            workDir.absolutePath, 854, 480
-        )
-        if (!ok) {
-            hudText.text = "nativeStart failed: ${NativeM4.nativeStatus()}"
-            return
-        }
-        startPollLoop()
+        hudText.text = "Preparing libdmc3game.so..."
+        Thread {
+            val soFile = resolveGameSo()
+            val exeFile = resolveExe()
+            mainHandler.post {
+                if (stopping.get()) return@post
+                if (!soFile.exists()) {
+                    hudText.text = "Put libdmc3game.so in /sdcard/Download/"
+                    return@post
+                }
+                if (!exeFile.exists()) {
+                    hudText.text = "Missing: ${exeFile.absolutePath}"
+                    return@post
+                }
+                val ok = NativeM4.nativeStart(
+                    holder.surface, soFile.absolutePath, exeFile.absolutePath,
+                    workDir.absolutePath, 854, 480
+                )
+                if (!ok) {
+                    hudText.text = "nativeStart failed: ${NativeM4.nativeStatus()}"
+                    return@post
+                }
+                startPollLoop()
+            }
+        }.start()
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
