@@ -3,21 +3,12 @@ name: DMC3 executable decompilation
 on:
   workflow_dispatch:
     inputs:
-      decompiler_repo:
-        description: "HTTPS GitHub URL of the pcrecomp repository"
+      executable_archive_url:
+        description: "HTTPS direct-download URL for your encrypted 7z archive containing dmc3se.exe"
         required: true
         type: string
-      decompiler_ref:
-        description: "Branch, tag, or commit to use"
-        required: true
-        default: "main"
-        type: string
-      executable_url:
-        description: "HTTPS direct-download URL for your own DMC3SE executable"
-        required: true
-        type: string
-      executable_sha256:
-        description: "SHA-256 checksum of dmc3se.exe (64 hexadecimal characters)"
+      archive_sha256:
+        description: "SHA-256 checksum of the encrypted archive (64 hexadecimal characters)"
         required: true
         type: string
 
@@ -33,23 +24,22 @@ jobs:
     steps:
       - name: Validate inputs
         env:
-          DECOMPILER_REPO: ${{ inputs.decompiler_repo }}
-          EXECUTABLE_URL: ${{ inputs.executable_url }}
-          EXECUTABLE_SHA256: ${{ inputs.executable_sha256 }}
+          ARCHIVE_URL: ${{ inputs.executable_archive_url }}
+          ARCHIVE_SHA256: ${{ inputs.archive_sha256 }}
         run: |
           set -euo pipefail
-          [[ "$DECOMPILER_REPO" =~ ^https://github\.com/[^/]+/[^/]+([.]git)?$ ]] || {
-            echo "::error::Decompiler repository must be an HTTPS GitHub repository URL."
+          [[ "$ARCHIVE_URL" == https://* ]] || {
+            echo "::error::Archive URL must use HTTPS."
             exit 1
           }
-          [[ "$EXECUTABLE_URL" == https://* ]] || {
-            echo "::error::Executable URL must use HTTPS."
-            exit 1
-          }
-          [[ "$EXECUTABLE_SHA256" =~ ^[A-Fa-f0-9]{64}$ ]] || {
+          [[ "$ARCHIVE_SHA256" =~ ^[A-Fa-f0-9]{64}$ ]] || {
             echo "::error::SHA-256 must contain exactly 64 hexadecimal characters."
             exit 1
           }
+          if [[ -z "${{ secrets.DMC3_ARCHIVE_PASSWORD }}" ]]; then
+            echo "::error::Add the DMC3_ARCHIVE_PASSWORD Actions secret before running."
+            exit 1
+          fi
 
       - name: Check out Android project
         uses: actions/checkout@v4
@@ -60,27 +50,45 @@ jobs:
           python-version: "3.11"
           cache: pip
 
-      - name: Download decompiler source
-        env:
-          DECOMPILER_REPO: ${{ inputs.decompiler_repo }}
-          DECOMPILER_REF: ${{ inputs.decompiler_ref }}
+      - name: Install archive extractor
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y p7zip-full
+
+      - name: Download pcrecomp
         run: |
           set -euo pipefail
-          git clone --depth 1 --recurse-submodules --branch "$DECOMPILER_REF" "$DECOMPILER_REPO" "$RUNNER_TEMP/pcrecomp"
+          git clone --depth 1 --recurse-submodules https://github.com/sp00nznet/pcrecomp.git "$RUNNER_TEMP/pcrecomp"
           if [[ -f "$RUNNER_TEMP/pcrecomp/requirements.txt" ]]; then
             python -m pip install --upgrade pip
             python -m pip install -r "$RUNNER_TEMP/pcrecomp/requirements.txt"
+          elif [[ -f "$RUNNER_TEMP/pcrecomp/pyproject.toml" ]]; then
+            python -m pip install --upgrade pip
+            python -m pip install "$RUNNER_TEMP/pcrecomp"
           fi
 
-      - name: Download and verify executable
+      - name: Download and verify encrypted executable archive
         env:
-          EXECUTABLE_URL: ${{ inputs.executable_url }}
-          EXPECTED_SHA256: ${{ inputs.executable_sha256 }}
+          ARCHIVE_URL: ${{ inputs.executable_archive_url }}
+          EXPECTED_SHA256: ${{ inputs.archive_sha256 }}
         run: |
           set -euo pipefail
           curl --fail --location --retry 3 --retry-delay 5 \
-            "$EXECUTABLE_URL" --output "$RUNNER_TEMP/dmc3se.exe"
-          echo "$EXPECTED_SHA256  $RUNNER_TEMP/dmc3se.exe" | sha256sum --check -
+            "$ARCHIVE_URL" --output "$RUNNER_TEMP/dmc3se.7z"
+          echo "$EXPECTED_SHA256  $RUNNER_TEMP/dmc3se.7z" | sha256sum --check -
+
+      - name: Decrypt executable archive
+        env:
+          ARCHIVE_PASSWORD: ${{ secrets.DMC3_ARCHIVE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/game"
+          7z x -y -p"$ARCHIVE_PASSWORD" \
+            "$RUNNER_TEMP/dmc3se.7z" "-o$RUNNER_TEMP/game" >/dev/null
+          test -s "$RUNNER_TEMP/game/dmc3se.exe" || {
+            echo "::error::Archive must contain dmc3se.exe at its root."
+            exit 1
+          }
 
       - name: Run full decompilation
         working-directory: ${{ runner.temp }}/pcrecomp
@@ -88,7 +96,7 @@ jobs:
           set -euo pipefail
           mkdir -p "$GITHUB_WORKSPACE/gen"
           python -m tools --all -o "$GITHUB_WORKSPACE/gen" --split 200 \
-            "$RUNNER_TEMP/dmc3se.exe"
+            "$RUNNER_TEMP/game/dmc3se.exe"
 
       - name: Upload generated source
         if: always() && hashFiles('gen/**') != ''
