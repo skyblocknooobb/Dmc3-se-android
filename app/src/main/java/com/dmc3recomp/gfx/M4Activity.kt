@@ -69,6 +69,7 @@ class M4Activity : AppCompatActivity(), SurfaceHolder.Callback {
         if (dl.exists() && dl.canRead() && (!dst.exists() || dl.lastModified() > dst.lastModified())) {
             dl.copyTo(dst, overwrite = true)
             dst.setExecutable(true, false)
+            dst.setReadOnly()
         }
         return dst
     }
@@ -87,6 +88,11 @@ class M4Activity : AppCompatActivity(), SurfaceHolder.Callback {
                 Uri.parse("package:$packageName")
             ))
             return
+        }
+        val lf = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "m4_log.txt")
+        runCatching { lf.writeText("M4 Kotlin: surfaceCreated\n") }
+        Thread.setDefaultUncaughtExceptionHandler { _, e ->
+            runCatching { lf.appendText("KOTLIN CRASH: ${e.stackTraceToString()}\n") }
         }
         hudText.text = "Preparing libdmc3game.so..."
         Thread {
