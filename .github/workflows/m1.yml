@@ -59,6 +59,7 @@ jobs:
             -DDXVK_NATIVE_INCLUDE="$PWD/dxvk-cache/include/native"
           cmake --build build
           cp build/libdmc3_probe.so $J/
+          cp build/libdmc3_m4.so $J/
           curl -fL -o $J/libvulkan_panfrost.so $PANVK_URL
           echo "$PANVK_SHA  $J/libvulkan_panfrost.so" | sha256sum -c
 
