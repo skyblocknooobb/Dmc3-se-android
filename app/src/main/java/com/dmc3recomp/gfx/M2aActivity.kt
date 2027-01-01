@@ -136,7 +136,7 @@ class M2aActivity : AppCompatActivity(), SurfaceHolder.Callback {
                 put("driverPath", DRIVER_LIB)
                 put("width", TARGET_WIDTH)
                 put("height", TARGET_HEIGHT)
-                put("targetFps", TARGET_FPS)
+                put("targetFps", intent.getIntExtra(EXTRA_TARGET_FPS, 0))
                 put("deferSurfaceCreation", false)
                 put("workDir", workDir.absolutePath)
                 put("dxvkLogPath", File(workDir, "dxvk.log").absolutePath)
@@ -349,7 +349,7 @@ class M2aActivity : AppCompatActivity(), SurfaceHolder.Callback {
         private const val DRIVER_LIB = "libvulkan_panfrost.so"
         private const val TARGET_WIDTH = 854
         private const val TARGET_HEIGHT = 480
-        private const val TARGET_FPS = 30
+        const val EXTRA_TARGET_FPS = "target_fps"
         private const val PASS_FRAMES = 300L
         private const val WATCHDOG_MS = 30_000L
         private const val DETACH_WAIT_MS = 5_000L

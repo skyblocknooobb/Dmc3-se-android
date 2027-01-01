@@ -363,7 +363,8 @@ void renderLoop(Config cfg) {
     r.init();
   } catch (const std::exception& e) { failed = true; fail(cfg, e.what()); }
 
-  const auto period = std::chrono::microseconds(1000000 / std::max(1, cfg.fps));
+  const bool uncapped = (cfg.fps <= 0);
+  const auto period = std::chrono::microseconds(uncapped ? 0 : (1000000 / cfg.fps));
   Clock::time_point last{}, next{};
   for (;;) {
     ANativeWindow* incoming = nullptr;
@@ -390,8 +391,7 @@ void renderLoop(Config cfg) {
         last = {}; next = Clock::now();  // paused time never counts
         continue;
       }
-      std::this_thread::sleep_until(next);
-      next = std::max(next + period, Clock::now());
+      if (!uncapped) { std::this_thread::sleep_until(next); next = std::max(next + period, Clock::now()); }
       if (!r.draw()) continue;
       auto now = Clock::now();
       std::lock_guard<std::mutex> g(lock);

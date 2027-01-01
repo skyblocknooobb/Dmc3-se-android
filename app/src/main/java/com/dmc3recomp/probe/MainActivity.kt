@@ -87,7 +87,13 @@ class MainActivity : AppCompatActivity() {
         }
         btnRow.addView(runBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         btnRow.addView(exportBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val m2aBtn = Button(this).apply { text = "M2a Test"; setOnClickListener { startActivity(Intent(this@MainActivity, com.dmc3recomp.gfx.M2aActivity::class.java)) } }
+        val fpsModes = intArrayOf(0, 60, 30, 90)
+        val fpsLabels = arrayOf("FPS: Max", "FPS: 60", "FPS: 30", "FPS: 90")
+        var fpsIdx = 0
+        var fpsCap = 0
+        val fpsBtn = Button(this).apply { text = fpsLabels[0]; setOnClickListener { fpsIdx = (fpsIdx + 1) % fpsModes.size; fpsCap = fpsModes[fpsIdx]; text = fpsLabels[fpsIdx] } }
+        btnRow.addView(fpsBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val m2aBtn = Button(this).apply { text = "M2a Test"; setOnClickListener { startActivity(Intent(this@MainActivity, com.dmc3recomp.gfx.M2aActivity::class.java).putExtra(com.dmc3recomp.gfx.M2aActivity.EXTRA_TARGET_FPS, fpsCap)) } }
         btnRow.addView(m2aBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
         outputView = TextView(this).apply {

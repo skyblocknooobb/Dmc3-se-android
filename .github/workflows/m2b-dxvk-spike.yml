@@ -1,0 +1,37 @@
+name: M2b DXVK spike
+on:
+  workflow_dispatch:
+permissions: { contents: read }
+env:
+  NDK: 28.2.13676358
+  DXVK_TAG: v2.6.2
+jobs:
+  probe-build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build deps & NDK
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y meson ninja-build glslang-tools pkg-config
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;$NDK"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK" >> $GITHUB_ENV
+      - name: Clone DXVK 2.6.2
+        run: |
+          git clone --depth 1 --branch $DXVK_TAG --recursive https://github.com/doitsujin/dxvk.git third_party/dxvk
+      - name: Inspect WSI & Vulkan loader files
+        run: |
+          ls -la third_party/dxvk/src/wsi/
+          grep -n "libvulkan" third_party/dxvk/src/vulkan/vulkan_loader.cpp || true
+      - name: Attempt D3D9-only configure & build
+        run: |
+          sed "s|@NDK@|$ANDROID_NDK_HOME|g" runtime/gfx/meson-android-arm64.txt.in > /tmp/meson-arm64.txt
+          meson setup build-dxvk third_party/dxvk \
+            --cross-file /tmp/meson-arm64.txt \
+            -Dbuildtype=release \
+            -Denable_dxgi=false \
+            -Denable_d3d8=false \
+            -Denable_d3d9=true \
+            -Denable_d3d10=false \
+            -Denable_d3d11=false
+          ninja -C build-dxvk src/d3d9/libdxvk_d3d9.so
