@@ -1,0 +1,101 @@
+name: DMC3 executable decompilation
+
+on:
+  workflow_dispatch:
+    inputs:
+      decompiler_repo:
+        description: "HTTPS GitHub URL of the pcrecomp repository"
+        required: true
+        type: string
+      decompiler_ref:
+        description: "Branch, tag, or commit to use"
+        required: true
+        default: "main"
+        type: string
+      executable_url:
+        description: "HTTPS direct-download URL for your own DMC3SE executable"
+        required: true
+        type: string
+      executable_sha256:
+        description: "SHA-256 checksum of dmc3se.exe (64 hexadecimal characters)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  decompile:
+    name: Decompile DMC3SE
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+
+    steps:
+      - name: Validate inputs
+        env:
+          DECOMPILER_REPO: ${{ inputs.decompiler_repo }}
+          EXECUTABLE_URL: ${{ inputs.executable_url }}
+          EXECUTABLE_SHA256: ${{ inputs.executable_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$DECOMPILER_REPO" =~ ^https://github\.com/[^/]+/[^/]+([.]git)?$ ]] || {
+            echo "::error::Decompiler repository must be an HTTPS GitHub repository URL."
+            exit 1
+          }
+          [[ "$EXECUTABLE_URL" == https://* ]] || {
+            echo "::error::Executable URL must use HTTPS."
+            exit 1
+          }
+          [[ "$EXECUTABLE_SHA256" =~ ^[A-Fa-f0-9]{64}$ ]] || {
+            echo "::error::SHA-256 must contain exactly 64 hexadecimal characters."
+            exit 1
+          }
+
+      - name: Check out Android project
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Download decompiler source
+        env:
+          DECOMPILER_REPO: ${{ inputs.decompiler_repo }}
+          DECOMPILER_REF: ${{ inputs.decompiler_ref }}
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --recurse-submodules --branch "$DECOMPILER_REF" "$DECOMPILER_REPO" "$RUNNER_TEMP/pcrecomp"
+          if [[ -f "$RUNNER_TEMP/pcrecomp/requirements.txt" ]]; then
+            python -m pip install --upgrade pip
+            python -m pip install -r "$RUNNER_TEMP/pcrecomp/requirements.txt"
+          fi
+
+      - name: Download and verify executable
+        env:
+          EXECUTABLE_URL: ${{ inputs.executable_url }}
+          EXPECTED_SHA256: ${{ inputs.executable_sha256 }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --retry-delay 5 \
+            "$EXECUTABLE_URL" --output "$RUNNER_TEMP/dmc3se.exe"
+          echo "$EXPECTED_SHA256  $RUNNER_TEMP/dmc3se.exe" | sha256sum --check -
+
+      - name: Run full decompilation
+        working-directory: ${{ runner.temp }}/pcrecomp
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/gen"
+          python -m tools --all -o "$GITHUB_WORKSPACE/gen" --split 200 \
+            "$RUNNER_TEMP/dmc3se.exe"
+
+      - name: Upload generated source
+        if: always() && hashFiles('gen/**') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: dmc3-decompilation-${{ github.run_number }}
+          path: gen/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
