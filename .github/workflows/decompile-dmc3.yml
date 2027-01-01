@@ -38,10 +38,8 @@ jobs:
       - name: Set up stable Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Install 7-Zip
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y 7zip
+      - name: Install Python 7-Zip extractor
+        run: python -m pip install --disable-pip-version-check py7zr
 
       - name: Install Wormhole downloader
         run: |
@@ -58,26 +56,39 @@ jobs:
           wormhole-cli download "$WORMHOLE_URL" \
             --output "$RUNNER_TEMP/wormhole-download" --replace
 
-          mapfile -d '' archives < <(
-            find "$RUNNER_TEMP/wormhole-download" -type f -iname '*.7z' -print0
-          )
-          if [[ "${#archives[@]}" -ne 1 ]]; then
-            echo "::error::Expected exactly one .7z archive in the Wormhole transfer."
-            exit 1
-          fi
+          python - <<'PY'
+          from pathlib import Path
+          import os
+          import shutil
+          import py7zr
 
-          mkdir -p "$RUNNER_TEMP/game-extracted" "$RUNNER_TEMP/game"
-          7zz x -y "${archives[0]}" "-o$RUNNER_TEMP/game-extracted" >/dev/null
+          download_dir = Path(os.environ["RUNNER_TEMP"]) / "wormhole-download"
+          archives = list(download_dir.rglob("*.7z"))
+          if len(archives) != 1:
+              raise SystemExit(f"Expected exactly one .7z archive, found {len(archives)}")
 
-          mapfile -d '' executables < <(
-            find "$RUNNER_TEMP/game-extracted" -type f -iname 'dmc3se.exe' -print0
-          )
-          if [[ "${#executables[@]}" -ne 1 ]]; then
-            echo "::error::Expected exactly one dmc3se.exe inside the archive."
-            exit 1
-          fi
-          install -m 600 "${executables[0]}" "$RUNNER_TEMP/game/dmc3se.exe"
-          test -s "$RUNNER_TEMP/game/dmc3se.exe"
+          extracted_dir = Path(os.environ["RUNNER_TEMP"]) / "game-extracted"
+          game_dir = Path(os.environ["RUNNER_TEMP"]) / "game"
+          extracted_dir.mkdir(parents=True, exist_ok=True)
+          game_dir.mkdir(parents=True, exist_ok=True)
+
+          with py7zr.SevenZipFile(archives[0], mode="r") as archive:
+              archive.extractall(path=extracted_dir)
+
+          executables = list(extracted_dir.rglob("dmc3se.exe"))
+          if len(executables) != 1:
+              raise SystemExit(
+                  f"Expected exactly one dmc3se.exe inside archive, found {len(executables)}"
+              )
+
+          destination = game_dir / "dmc3se.exe"
+          shutil.copy2(executables[0], destination)
+          destination.chmod(0o600)
+          if destination.stat().st_size == 0:
+              raise SystemExit("Extracted dmc3se.exe is empty")
+
+          print(f"Archive extracted successfully; executable size: {destination.stat().st_size} bytes")
+          PY
 
       - name: Download pcrecomp
         run: |
