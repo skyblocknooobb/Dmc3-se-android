@@ -34,7 +34,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: pip
 
       - name: Set up stable Rust
         uses: dtolnay/rust-toolchain@stable
@@ -56,8 +55,6 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/wormhole-download"
-          # Keep the share URL in an environment variable; never print it because
-          # the URL fragment contains the decryption key.
           wormhole-cli download "$WORMHOLE_URL" \
             --output "$RUNNER_TEMP/wormhole-download" --replace
 
