@@ -72,3 +72,26 @@ if "android/wsi_android.cpp" not in wm:
     wm = wm.replace(target_dep, "  lib_android = cpp.find_library('android')\n  wsi_deps += [ lib_android ]\n" + target_dep, 1)
     open(wm_path, "w").write(wm)
     print("patched src/wsi/meson.build")
+
+# 6. Android: present only to RGBA8. PanVK's Android path shows BGRA with red and blue swapped.
+pr_path = os.path.join(dxvk_dir, "src/dxvk/dxvk_presenter.cpp")
+pr = open(pr_path, "r").read()
+if "RGBA8 only" not in pr:
+    anchor = '      Logger::err(str::format("Presenter: Failed to query surface formats: ", status));\n\n    return status;'
+    assert pr.count(anchor) == 1, "surface format anchor not found"
+    block = """      Logger::err(str::format("Presenter: Failed to query surface formats: ", status));
+
+#ifdef __ANDROID__
+    // RGBA8 only; DXVK converts the game's BGRA back buffer when it blits
+    std::vector<VkSurfaceFormatKHR> rgba;
+    for (const auto& f : formats) {
+      if (f.format == VK_FORMAT_R8G8B8A8_UNORM || f.format == VK_FORMAT_R8G8B8A8_SRGB)
+        rgba.push_back(f);
+    }
+    if (!rgba.empty())
+      formats = rgba;
+#endif
+
+    return status;"""
+    open(pr_path, "w").write(pr.replace(anchor, block, 1))
+    print("patched dxvk_presenter.cpp")

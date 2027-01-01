@@ -44,8 +44,9 @@ static PFN_dmc3_frames g_frames = nullptr;
 static PFN_dmc3_stage g_stage = nullptr;
 static PFN_dmc3_set_input g_set_input = nullptr;
 static ANativeWindow* g_win = nullptr;
+static void (*g_report)(int, void*, void*) = nullptr;
 
-static void on_sig(int sig, siginfo_t* si, void*) {
+static void on_sig(int sig, siginfo_t* si, void* context) {
   int fd = open(LOG_PATH, O_WRONLY | O_CREAT | O_APPEND, 0644);
   if (fd >= 0) {
     char buf[256];
@@ -55,6 +56,7 @@ static void on_sig(int sig, siginfo_t* si, void*) {
       "CRASH sig=%d si_code=%d addr=%p stage=%s frames=%u\n",
       sig, si ? si->si_code : -1, si ? si->si_addr : nullptr, st, fr);
     if (n > 0) write(fd, buf, n);
+    if (g_report) g_report(fd, si ? si->si_addr : nullptr, context);
     close(fd);
   }
   _exit(128 + sig);
@@ -69,6 +71,9 @@ struct RunArgs {
 
 static void* run_thread(void* p) {
   RunArgs* a = static_cast<RunArgs*>(p);
+  static char alt[65536];   // lets the handler run even after a stack overflow
+  stack_t ss{}; ss.ss_sp = alt; ss.ss_size = sizeof alt;
+  sigaltstack(&ss, nullptr);
   flog("thread: entering dmc3_run(%s, %dx%d, work=%s)",
        a->exePath.c_str(), a->w, a->h, a->workDir.c_str());
   int rc = a->runFn(a->exePath.c_str(), g_win, a->w, a->h, a->workDir.c_str());
@@ -125,6 +130,7 @@ Java_com_dmc3recomp_gfx_NativeM4_nativeStart(
   g_frames = reinterpret_cast<PFN_dmc3_frames>(dlsym(g_so, "dmc3_get_frames"));
   g_stage = reinterpret_cast<PFN_dmc3_stage>(dlsym(g_so, "dmc3_get_stage"));
   g_set_input = reinterpret_cast<PFN_dmc3_set_input>(dlsym(g_so, "dmc3_set_input"));
+  g_report = reinterpret_cast<void (*)(int, void*, void*)>(dlsym(g_so, "dmc3_crash_report"));
   flog("dlsym ok: run=%p set_input=%p", runFn, g_set_input);
 
   if (!runFn) {
