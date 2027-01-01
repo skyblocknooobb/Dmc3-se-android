@@ -35,3 +35,6 @@ if(DEFINED DXVK_NATIVE_INCLUDE AND EXISTS "${DXVK_NATIVE_INCLUDE}/directx/d3d9.h
     COMMAND ${CMAKE_COMMAND} -E make_directory ${JNI_OUT}
     COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:dmc3_m2b> ${JNI_OUT}/)
 endif()
+
+add_library(dmc3_m4 SHARED gfx_m4.cpp)
+target_link_libraries(dmc3_m4 android log dl)

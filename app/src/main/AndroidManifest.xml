@@ -39,5 +39,11 @@
             android:process=":gfx"
             android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|keyboardHidden" />
-    </application>
+            <activity
+            android:name="com.dmc3recomp.gfx.M4Activity"
+            android:exported="false"
+            android:process=":gfx"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@style/Theme.AppCompat.NoActionBar" />
+</application>
 </manifest>

@@ -118,6 +118,14 @@ class MainActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
         ))
 
+        
+        val m4Btn = Button(this).apply {
+            text = "Launch DMC3SE (M4)"
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, M4Activity::class.java))
+            }
+        }
+        root.addView(m4Btn)
         setContentView(root)
     }
 
