@@ -1,4 +1,4 @@
-#if defined(DXVK_WSI_ANDROID)
+#if defined(__ANDROID__)
 
 #include "../wsi_platform.h"
 #include "../wsi_monitor.h"
