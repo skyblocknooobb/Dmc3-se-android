@@ -38,8 +38,9 @@ jobs:
       - name: Set up stable Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Install Python 7-Zip extractor
-        run: python -m pip install --disable-pip-version-check py7zr
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --disable-pip-version-check py7zr capstone
 
       - name: Install Wormhole downloader
         run: |
