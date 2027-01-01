@@ -1,37 +1,85 @@
 name: M2b DXVK spike
+
 on:
   workflow_dispatch:
-permissions: { contents: read }
-env:
-  NDK: 28.2.13676358
-  DXVK_TAG: v2.6.2
+
 jobs:
-  probe-build:
-    runs-on: ubuntu-24.04
+  build-dxvk-arm64:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install build deps & NDK
+
+      - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y meson ninja-build glslang-tools pkg-config
-          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;$NDK"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK" >> $GITHUB_ENV
-      - name: Clone DXVK 2.6.2
+          sudo apt-get install -y meson ninja-build pkg-config cmake glslang-tools
+
+      - name: Setup Android NDK 28
         run: |
-          git clone --depth 1 --branch $DXVK_TAG --recursive https://github.com/doitsujin/dxvk.git third_party/dxvk
-      - name: Inspect WSI & Vulkan loader files
+          echo "ANDROID_NDK_HOME=/usr/local/lib/android/sdk/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          test -d /usr/local/lib/android/sdk/ndk/28.2.13676358
+
+      - name: Cross-compile SDL3 (arm64-v8a, 16KB aligned)
         run: |
-          ls -la third_party/dxvk/src/wsi/
-          grep -n "libvulkan" third_party/dxvk/src/vulkan/vulkan_loader.cpp || true
-      - name: Attempt D3D9-only configure & build
+          git clone --depth 1 --branch release-3.2.12 https://github.com/libsdl-org/SDL.git third_party/SDL
+          cmake -S third_party/SDL -B build-sdl3 -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-29 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$PWD/build-sdl3-install" \
+            -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384" \
+            -DSDL_SHARED=ON \
+            -DSDL_STATIC=OFF \
+            -DSDL_TEST_LIBRARY=OFF \
+            -DSDL_EXAMPLES=OFF
+          cmake --build build-sdl3 --parallel
+          cmake --install build-sdl3
+          echo "=== sdl3.pc ==="
+          find build-sdl3-install -name "sdl3.pc" -exec cat {} +
+          test -f build-sdl3-install/lib/pkgconfig/sdl3.pc
+
+      - name: Clone & inspect DXVK 2.6.2
+        run: |
+          git clone --depth 1 --branch v2.6.2 --recursive https://github.com/doitsujin/dxvk.git third_party/dxvk
+          echo "=== vulkan_loader.cpp (libvulkan / dlopen) ==="
+          grep -nE "libvulkan|dlopen|vkGetInstanceProcAddr" third_party/dxvk/src/vulkan/vulkan_loader.cpp || true
+          echo "=== src/wsi/ ==="
+          ls -la third_party/dxvk/src/wsi/ || true
+
+      - name: Configure & build DXVK D3D9 (arm64-v8a)
+        env:
+          PKG_CONFIG_LIBDIR: /home/runner/work/Dmc3-se-android/Dmc3-se-android/build-sdl3-install/lib/pkgconfig
         run: |
           sed "s|@NDK@|$ANDROID_NDK_HOME|g" runtime/gfx/meson-android-arm64.txt.in > /tmp/meson-arm64.txt
           meson setup build-dxvk third_party/dxvk \
             --cross-file /tmp/meson-arm64.txt \
             -Dbuildtype=release \
-            -Denable_dxgi=false \
             -Denable_d3d8=false \
             -Denable_d3d9=true \
             -Denable_d3d10=false \
-            -Denable_d3d11=false
-          ninja -C build-dxvk src/d3d9/libdxvk_d3d9.so
+            -Denable_d3d11=false \
+            -Denable_dxgi=false \
+            -Dcpp_link_args="-Wl,-z,max-page-size=16384" \
+            || { echo "=== meson_options.txt ==="; cat third_party/dxvk/meson_options.txt; exit 1; }
+          ninja -C build-dxvk
+
+      - name: Check 16KB ELF alignment & stage outputs
+        run: |
+          mkdir -p out-m2b
+          cp -v build-sdl3-install/lib/libSDL3.so out-m2b/
+          find build-dxvk -name "libdxvk_*.so" -exec cp -v {} out-m2b/ \;
+          READELF="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          for f in out-m2b/*.so; do
+            echo "=== $f ==="
+            "$READELF" -Wl "$f" | grep -E "LOAD"
+          done
+
+      - name: Upload M2b DXVK libs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m2b-dxvk-libs
+          path: |
+            out-m2b/
+            build-dxvk/meson-logs/meson-log.txt
