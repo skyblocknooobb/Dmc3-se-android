@@ -1,0 +1,64 @@
+name: M1 probe
+on: [push, pull_request, workflow_dispatch]
+permissions: { contents: write }
+env:
+  NDK: 28.2.13676358
+  PANVK_URL: https://github.com/zenithblue-oss/panvk-kbase-android/releases/download/panvk-kbase-v27.0.0/libvulkan_panfrost-android-aarch64.so
+  PANVK_SHA: 96529f74c4e7d2eb0200c557e50c887157823b50ef68b264abf36a5c70f63388
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - run: |
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;$NDK" "build-tools;35.0.0" "platforms;android-35"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK" >> $GITHUB_ENV
+      - name: Native probe and PanVK
+        run: |
+          cmake -S runtime/gfx -B build -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 -DANDROID_STL=c++_static
+          cmake --build build
+          J=app/src/main/jniLibs/arm64-v8a; mkdir -p $J
+          cp build/libdmc3_probe.so $J/
+          curl -fL -o $J/libvulkan_panfrost.so $PANVK_URL
+          echo "$PANVK_SHA  $J/libvulkan_panfrost.so" | sha256sum -c
+      - name: Rust diag
+        if: hashFiles('runtime/diag/Cargo.toml') != ''
+        run: |
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk --locked
+          cd runtime/diag && cargo test && cargo ndk -t arm64-v8a -P 29 -o ../../app/src/main/jniLibs build --release
+      - name: Check 16 KB alignment
+        run: |
+          for f in app/src/main/jniLibs/arm64-v8a/*.so; do
+            for a in $($ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf -Wl $f | awk '/LOAD/{print $NF}'); do
+              (( a >= 16384 )) || { echo "unaligned: $f"; exit 1; }
+            done
+          done
+      - uses: gradle/actions/setup-gradle@v4
+        if: hashFiles('app/build.gradle.kts') != ''
+        with: { gradle-version: '8.11.1' }
+      - name: APK
+        if: hashFiles('app/build.gradle.kts') != ''
+        run: |
+          gradle :app:assembleDebug
+          $ANDROID_HOME/build-tools/35.0.0/zipalign -c -P 16 4 app/build/outputs/apk/debug/app-debug.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: m1
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            build/libdmc3_probe.so
+      - name: Auto-release APK
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: m1-latest
+          name: "M1 Probe Build (latest)"
+          prerelease: true
+          make_latest: true
+          files: |
+            app/build/outputs/apk/debug/*.apk
+            build/libdmc3_probe.so
