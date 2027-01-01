@@ -1,4 +1,5 @@
 package com.dmc3recomp.probe
+import com.dmc3recomp.gfx.M4Activity
 
 import android.app.ActivityManager
 import android.content.Context
