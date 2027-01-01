@@ -179,6 +179,29 @@ pub extern "system" fn Java_com_dmc3recomp_probe_NativeDiag_exportDiagnosticZip(
     if res.is_ok() { JNI_TRUE } else { JNI_FALSE }
 }
 
+
+#[no_mangle]
+pub extern "system" fn Java_com_dmc3recomp_probe_NativeDiag_exportM2Zip(
+    mut env: JNIEnv, _class: JClass,
+    m2_json_path: JString, stage_path: JString, logcat_text: JString, zip_path: JString,
+) -> jboolean {
+    let m2p: String = env.get_string(&m2_json_path).map(Into::into).unwrap_or_default();
+    let stp: String = env.get_string(&stage_path).map(Into::into).unwrap_or_default();
+    let lc: String = env.get_string(&logcat_text).map(Into::into).unwrap_or_default();
+    let zp: String = env.get_string(&zip_path).map(Into::into).unwrap_or_default();
+    let res = (|| -> std::io::Result<()> {
+        let out = Path::new(&zp);
+        if let Some(p) = out.parent() { fs::create_dir_all(p)?; }
+        let mut zip = zip::ZipWriter::new(File::create(out)?);
+        let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        if let Ok(b) = fs::read(&m2p) { zip.start_file("m2.json", opts)?; zip.write_all(&b)?; }
+        if let Ok(b) = fs::read(&stp) { zip.start_file("stage.txt", opts)?; zip.write_all(&b)?; }
+        if !lc.is_empty() { zip.start_file("logcat.txt", opts)?; zip.write_all(lc.as_bytes())?; }
+        zip.finish()?; Ok(())
+    })();
+    if res.is_ok() { JNI_TRUE } else { JNI_FALSE }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

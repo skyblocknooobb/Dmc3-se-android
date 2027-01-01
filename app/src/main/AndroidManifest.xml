@@ -1,12 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-
     <application
         android:allowBackup="false"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.DMC3Probe">
-
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -16,14 +14,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-
-        <!-- Dedicated non-isolated process so GPU /dev/mali0 remains accessible.
-             Kills itself after each single driver probe. -->
+        <activity
+            android:name="com.dmc3recomp.gfx.M2aActivity"
+            android:exported="false"
+            android:process=":gfx"
+            android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
         <service
             android:name=".ProbeService"
             android:exported="false"
             android:process=":probe" />
-
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -33,6 +33,5 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
-
     </application>
 </manifest>

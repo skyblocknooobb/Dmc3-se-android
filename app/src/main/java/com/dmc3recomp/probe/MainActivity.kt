@@ -87,6 +87,8 @@ class MainActivity : AppCompatActivity() {
         }
         btnRow.addView(runBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         btnRow.addView(exportBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val m2aBtn = Button(this).apply { text = "M2a Test"; setOnClickListener { startActivity(Intent(this@MainActivity, com.dmc3recomp.gfx.M2aActivity::class.java)) } }
+        btnRow.addView(m2aBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
         outputView = TextView(this).apply {
             typeface = Typeface.MONOSPACE
