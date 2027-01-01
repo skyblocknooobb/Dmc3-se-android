@@ -19,3 +19,19 @@ set(JNI_OUT ${CMAKE_CURRENT_SOURCE_DIR}/../../app/src/main/jniLibs/${ANDROID_ABI
 add_custom_command(TARGET dmc3_gfx POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E make_directory ${JNI_OUT}
   COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:dmc3_gfx> ${JNI_OUT}/)
+
+# M2b DXVK D3D9 DXT1/DXT5 test presenter
+if(DEFINED DXVK_NATIVE_INCLUDE AND EXISTS "${DXVK_NATIVE_INCLUDE}/directx/d3d9.h")
+  add_library(dmc3_m2b SHARED gfx_m2b.cpp)
+  target_compile_features(dmc3_m2b PRIVATE cxx_std_17)
+  target_compile_definitions(dmc3_m2b PRIVATE DXVK_WSI_ANDROID=1 NOMINMAX)
+  target_include_directories(dmc3_m2b PRIVATE
+    "${DXVK_NATIVE_INCLUDE}"
+    "${DXVK_NATIVE_INCLUDE}/directx"
+    "${DXVK_NATIVE_INCLUDE}/windows")
+  target_link_libraries(dmc3_m2b android log dl)
+  target_link_options(dmc3_m2b PRIVATE -Wl,-z,max-page-size=16384)
+  add_custom_command(TARGET dmc3_m2b POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${JNI_OUT}
+    COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:dmc3_m2b> ${JNI_OUT}/)
+endif()

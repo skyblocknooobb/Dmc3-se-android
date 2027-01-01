@@ -15,21 +15,59 @@ jobs:
       - run: |
           $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;$NDK" "build-tools;35.0.0" "platforms;android-35"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK" >> $GITHUB_ENV
-      - name: Native probe and PanVK
+
+      - name: Cache patched DXVK 2.6.2 (PanVK + AndroidWSI)
+        id: dxvk_cache
+        uses: actions/cache@v4
+        with:
+          path: dxvk-cache
+          key: dxvk-2.6.2-android-arm64-${{ hashFiles('runtime/gfx/patches/**', 'runtime/gfx/meson-android-arm64.txt.in') }}
+
+      - name: Build patched DXVK 2.6.2 (on cache miss)
+        if: steps.dxvk_cache.outputs.cache-hit != 'true'
         run: |
-          cmake -S runtime/gfx -B build -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake \
-            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 -DANDROID_STL=c++_static
-          cmake --build build
+          sudo apt-get update
+          sudo apt-get install -y meson ninja-build pkg-config cmake glslang-tools
+          git clone --depth 1 --branch release-3.2.12 https://github.com/libsdl-org/SDL.git third_party/SDL
+          cmake -S third_party/SDL -B build-sdl3 -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$PWD/build-sdl3-install" \
+            -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384" \
+            -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST_LIBRARY=OFF -DSDL_EXAMPLES=OFF
+          cmake --build build-sdl3 --parallel
+          cmake --install build-sdl3
+          git clone --depth 1 --branch v2.6.2 --recursive https://github.com/doitsujin/dxvk.git third_party/dxvk
+          python3 runtime/gfx/patches/patch_dxvk.py third_party/dxvk
+          sed "s|@NDK@|$ANDROID_NDK_HOME|g" runtime/gfx/meson-android-arm64.txt.in > /tmp/meson-arm64.txt
+          PKG_CONFIG_LIBDIR="$PWD/build-sdl3-install/lib/pkgconfig" \
+            meson setup build-dxvk third_party/dxvk --cross-file /tmp/meson-arm64.txt \
+            -Dbuildtype=release -Denable_d3d8=false -Denable_d3d9=true \
+            -Denable_d3d10=false -Denable_d3d11=false -Denable_dxgi=false
+          ninja -C build-dxvk
+          mkdir -p dxvk-cache/include
+          cp build-dxvk/src/d3d9/libdxvk_d3d9.so.0.20602 dxvk-cache/libdxvk_d3d9.so
+          cp -r third_party/dxvk/include/native dxvk-cache/include/native
+
+      - name: Native probe, M2a, M2b, DXVK, and PanVK
+        run: |
           J=app/src/main/jniLibs/arm64-v8a; mkdir -p $J
+          cp dxvk-cache/libdxvk_d3d9.so $J/libdxvk_d3d9.so
+          cmake -S runtime/gfx -B build -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 -DANDROID_STL=c++_static \
+            -DDXVK_NATIVE_INCLUDE="$PWD/dxvk-cache/include/native"
+          cmake --build build
           cp build/libdmc3_probe.so $J/
           curl -fL -o $J/libvulkan_panfrost.so $PANVK_URL
           echo "$PANVK_SHA  $J/libvulkan_panfrost.so" | sha256sum -c
+
       - name: Rust diag
         if: hashFiles('runtime/diag/Cargo.toml') != ''
         run: |
           rustup target add aarch64-linux-android
           cargo install cargo-ndk --locked
           cd runtime/diag && cargo test && cargo ndk -t arm64-v8a -P 29 -o ../../app/src/main/jniLibs build --release
+
       - name: Check 16 KB alignment
         run: |
           for f in app/src/main/jniLibs/arm64-v8a/*.so; do
@@ -37,6 +75,7 @@ jobs:
               (( a >= 16384 )) || { echo "unaligned: $f"; exit 1; }
             done
           done
+
       - uses: gradle/actions/setup-gradle@v4
         if: hashFiles('app/build.gradle.kts') != ''
         with: { gradle-version: '8.11.1' }
