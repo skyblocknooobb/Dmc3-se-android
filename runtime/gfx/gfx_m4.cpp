@@ -34,6 +34,7 @@ using PFN_dmc3_run = int (*)(const char*, void*, int, int, const char*);
 using PFN_dmc3_stop = void (*)();
 using PFN_dmc3_frames = uint32_t (*)();
 using PFN_dmc3_stage = const char* (*)();
+using PFN_dmc3_set_input = void (*)(uint32_t, int16_t, int16_t, int16_t, int16_t);
 
 static std::atomic<bool> g_running{false};
 static std::string g_err;
@@ -41,6 +42,7 @@ static void* g_so = nullptr;
 static PFN_dmc3_stop g_stop = nullptr;
 static PFN_dmc3_frames g_frames = nullptr;
 static PFN_dmc3_stage g_stage = nullptr;
+static PFN_dmc3_set_input g_set_input = nullptr;
 static ANativeWindow* g_win = nullptr;
 
 static void on_sig(int sig, siginfo_t* si, void*) {
@@ -69,10 +71,8 @@ static void* run_thread(void* p) {
   RunArgs* a = static_cast<RunArgs*>(p);
   flog("thread: entering dmc3_run(%s, %dx%d, work=%s)",
        a->exePath.c_str(), a->w, a->h, a->workDir.c_str());
-  LOGI("Starting dmc3_run(%s, %dx%d)", a->exePath.c_str(), a->w, a->h);
   int rc = a->runFn(a->exePath.c_str(), g_win, a->w, a->h, a->workDir.c_str());
   flog("thread: dmc3_run returned rc=%d", rc);
-  LOGI("dmc3_run exited rc=%d", rc);
   if (rc != 0) g_err = "dmc3_run returned " + std::to_string(rc);
   g_running = false;
   delete a;
@@ -104,7 +104,6 @@ Java_com_dmc3recomp_gfx_NativeM4_nativeStart(
   env->ReleaseStringUTFChars(jExePath, cExe);
   env->ReleaseStringUTFChars(jWorkDir, cWork);
 
-  flog("nativeStart: so=%s exe=%s", soPath.c_str(), exePath.c_str());
   g_win = ANativeWindow_fromSurface(env, surface);
   if (!g_win) {
     g_err = "ANativeWindow_fromSurface failed";
@@ -112,22 +111,22 @@ Java_com_dmc3recomp_gfx_NativeM4_nativeStart(
     g_running = false;
     return JNI_FALSE;
   }
-  flog("nativeStart: ANativeWindow=%p, calling dlopen", g_win);
 
   g_so = dlopen(soPath.c_str(), RTLD_NOW | RTLD_GLOBAL);
   if (!g_so) {
     g_err = std::string("dlopen libdmc3game.so failed: ") + dlerror();
     flog("ERROR: %s", g_err.c_str());
-    LOGE("%s", g_err.c_str());
     g_running = false;
     return JNI_FALSE;
   }
-  flog("nativeStart: dlopen ok=%p", g_so);
 
   auto runFn = reinterpret_cast<PFN_dmc3_run>(dlsym(g_so, "dmc3_run"));
   g_stop = reinterpret_cast<PFN_dmc3_stop>(dlsym(g_so, "dmc3_request_stop"));
   g_frames = reinterpret_cast<PFN_dmc3_frames>(dlsym(g_so, "dmc3_get_frames"));
   g_stage = reinterpret_cast<PFN_dmc3_stage>(dlsym(g_so, "dmc3_get_stage"));
+  g_set_input = reinterpret_cast<PFN_dmc3_set_input>(dlsym(g_so, "dmc3_set_input"));
+  flog("dlsym ok: run=%p set_input=%p", runFn, g_set_input);
+
   if (!runFn) {
     g_err = "dlsym dmc3_run missing";
     flog("ERROR: %s", g_err.c_str());
@@ -144,7 +143,6 @@ Java_com_dmc3recomp_gfx_NativeM4_nativeStart(
   pthread_attr_destroy(&attr);
   if (pr != 0) {
     g_err = "pthread_create failed: " + std::to_string(pr);
-    flog("ERROR: %s", g_err.c_str());
     delete args;
     g_running = false;
     return JNI_FALSE;
@@ -157,6 +155,11 @@ JNIEXPORT void JNICALL
 Java_com_dmc3recomp_gfx_NativeM4_nativeStop(JNIEnv*, jclass) {
   if (g_stop) g_stop();
   g_running = false;
+}
+
+JNIEXPORT void JNICALL
+Java_com_dmc3recomp_gfx_NativeM4_nativeSetInput(JNIEnv*, jclass, jint buttons, jint lx, jint ly, jint rx, jint ry) {
+  if (g_set_input) g_set_input((uint32_t)buttons, (int16_t)lx, (int16_t)ly, (int16_t)rx, (int16_t)ry);
 }
 
 JNIEXPORT jstring JNICALL

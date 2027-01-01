@@ -18,4 +18,5 @@ object NativeM4 {
 
     @JvmStatic external fun nativeStop()
     @JvmStatic external fun nativeStatus(): String
+    @JvmStatic external fun nativeSetInput(buttons: Int, lx: Int, ly: Int, rx: Int, ry: Int)
 }
