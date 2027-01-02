@@ -8,10 +8,13 @@ import kotlin.math.hypot
 import kotlin.math.min
 
 /**
- * Clean generic Xbox-style touch HUD:
- * - Left analog joystick -> lx/ly (WASD movement)
- * - Compact D-pad cross -> bits 0-3 (keys 1/3/2/4)
- * - Right open-area swipe -> rx/ry camera look
+ * Minimal translucent monochrome touch HUD (Hollow Knight-inspired layout):
+ * - Left joystick -> lx/ly (WASD movement)
+ * - Compact D-pad (keys 1/3/2/4) tucked at bottom-left-inner
+ * - Right 2x2 combat grid -> Melee, Shoot, Jump, Style (2-thumb ready)
+ * - Tap-to-toggle LOCK (LB, bit 8) so you never have to hold lock-on
+ * - Top-right rounded-rect secondary cluster -> Wep, Gun, DT, Cam
+ * - Open right-side swipe -> rx/ry camera look
  */
 class M5TouchOverlay(
     context: Context,
@@ -20,40 +23,41 @@ class M5TouchOverlay(
 
     private data class PadBtn(
         val bit: Int, val rx: Float, val ry: Float, val rad: Float,
-        val label: String, val accent: Int, val pill: Boolean = false
+        val label: String, val roundedRect: Boolean = false, val toggle: Boolean = false
     )
 
     private val joyCxF = 0.145f
-    private val joyCyF = 0.74f
+    private val joyCyF = 0.78f
     private val joyRF  = 0.145f
 
     private val buttons = listOf(
-        // D-pad (keys 1/3/2/4)
-        PadBtn(0, 0.305f, 0.65f, 0.042f, "▲", 0xFFD8D8E0.toInt()),
-        PadBtn(1, 0.305f, 0.85f, 0.042f, "▼", 0xFFD8D8E0.toInt()),
-        PadBtn(2, 0.252f, 0.75f, 0.042f, "◀", 0xFFD8D8E0.toInt()),
-        PadBtn(3, 0.358f, 0.75f, 0.042f, "▶", 0xFFD8D8E0.toInt()),
+        // Top-left utility + Lock-On TOGGLE (clear of top-center HUD/STOP bar)
+        PadBtn(12, 0.065f, 0.21f, 0.036f, "☰",    true),
+        PadBtn(13, 0.145f, 0.21f, 0.036f, "MAP",  true),
+        PadBtn(8,  0.095f, 0.34f, 0.044f, "LOCK", true, toggle = true),
+        PadBtn(14, 0.210f, 0.34f, 0.036f, "TNT",  true),
 
-        // Xbox face buttons
-        PadBtn(7, 0.84f, 0.56f, 0.060f, "Y", 0xFFF5C542.toInt()),
-        PadBtn(6, 0.76f, 0.71f, 0.062f, "X", 0xFF4A9EFF.toInt()),
-        PadBtn(5, 0.92f, 0.71f, 0.060f, "B", 0xFFE84A5F.toInt()),
-        PadBtn(4, 0.84f, 0.86f, 0.060f, "A", 0xFF4CD97B.toInt()),
+        // Top-right secondary rounded-rect cluster
+        PadBtn(9,  0.80f, 0.21f, 0.040f, "WEP", true),
+        PadBtn(10, 0.91f, 0.21f, 0.040f, "GUN", true),
+        PadBtn(11, 0.80f, 0.33f, 0.040f, "DT",  true),
+        PadBtn(15, 0.91f, 0.33f, 0.040f, "CAM", true),
 
-        // Shoulders & triggers (pill shape)
-        PadBtn(8,  0.095f, 0.21f, 0.052f, "LB", 0xFFD0D8E4.toInt(), true),
-        PadBtn(10, 0.095f, 0.35f, 0.052f, "LT", 0xFFD0D8E4.toInt(), true),
-        PadBtn(9,  0.905f, 0.21f, 0.052f, "RB", 0xFFD0D8E4.toInt(), true),
-        PadBtn(11, 0.905f, 0.35f, 0.052f, "RT", 0xFFC084FC.toInt(), true),
+        // Right-bottom 2x2 main combat cluster (2-thumb ergonomic)
+        PadBtn(6, 0.78f, 0.66f, 0.066f, "ATK"),
+        PadBtn(7, 0.91f, 0.66f, 0.062f, "GUN"),
+        PadBtn(4, 0.78f, 0.85f, 0.064f, "JMP"),
+        PadBtn(5, 0.91f, 0.85f, 0.062f, "STY"),
 
-        // Utility & sticks
-        PadBtn(13, 0.43f, 0.12f, 0.040f, "⧉",  0xFFC0C8D4.toInt(), true),
-        PadBtn(12, 0.57f, 0.12f, 0.040f, "☰",  0xFFC0C8D4.toInt(), true),
-        PadBtn(14, 0.21f, 0.21f, 0.040f, "L3", 0xFF9EB4CC.toInt()),
-        PadBtn(15, 0.79f, 0.21f, 0.040f, "R3", 0xFF9EB4CC.toInt())
+        // Subtle compact D-pad (keys 1/3/2/4) beside joystick
+        PadBtn(0, 0.300f, 0.70f, 0.033f, "▲"),
+        PadBtn(1, 0.300f, 0.87f, 0.033f, "▼"),
+        PadBtn(2, 0.258f, 0.785f, 0.033f, "◀"),
+        PadBtn(3, 0.342f, 0.785f, 0.033f, "▶")
     )
 
     private var activeMask = 0
+    private var toggledMask = 0
     private var lx = 0
     private var ly = 0
     private var rx = 0
@@ -71,7 +75,7 @@ class M5TouchOverlay(
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
-        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
     }
     private val rect = RectF()
 
@@ -80,43 +84,61 @@ class M5TouchOverlay(
         val h = height.toFloat()
         val unit = min(w, h)
 
+        // Minimal translucent left joystick
         val jcx = joyCxF * w
         val jcy = joyCyF * h
         val jr = joyRF * unit
-        fillPaint.color = if (joyPid != -1) 0x55222630 else 0x38101218
+        fillPaint.color = if (joyPid != -1) 0x33FFFFFF else 0x1A000000
         c.drawCircle(jcx, jcy, jr, fillPaint)
-        strokePaint.color = if (joyPid != -1) 0xCCFFFFFF.toInt() else 0x77FFFFFF.toInt()
-        strokePaint.strokeWidth = 3f
+        strokePaint.color = if (joyPid != -1) 0xCCFFFFFF.toInt() else 0x66FFFFFF
+        strokePaint.strokeWidth = 2.2f
         c.drawCircle(jcx, jcy, jr, strokePaint)
 
         val kx = if (joyPid != -1) joyKnobX else jcx
         val ky = if (joyPid != -1) joyKnobY else jcy
-        fillPaint.color = if (joyPid != -1) 0xBBFFFFFF.toInt() else 0x77D8DCE4.toInt()
-        c.drawCircle(kx, ky, jr * 0.42f, fillPaint)
+        fillPaint.color = if (joyPid != -1) 0x99FFFFFF.toInt() else 0x44FFFFFF
+        c.drawCircle(kx, ky, jr * 0.38f, fillPaint)
+        strokePaint.color = 0x99FFFFFF.toInt()
+        strokePaint.strokeWidth = 1.8f
+        c.drawCircle(kx, ky, jr * 0.38f, strokePaint)
 
+        // Buttons
         for (b in buttons) {
             val cx = b.rx * w
             val cy = b.ry * h
             val r = b.rad * unit
             val pressed = (activeMask and (1 shl b.bit)) != 0
+            val latched = b.toggle && (toggledMask and (1 shl b.bit)) != 0
 
-            fillPaint.color = if (pressed) (b.accent and 0x00FFFFFF) or 0xCC000000.toInt() else 0x6612141C
-            strokePaint.color = if (pressed) Color.WHITE else (b.accent and 0x00FFFFFF) or 0xAA000000.toInt()
-            strokePaint.strokeWidth = if (pressed) 4f else 2.5f
+            fillPaint.color = when {
+                latched -> 0x99E53935.toInt()
+                pressed -> 0x66FFFFFF
+                else    -> 0x28000000
+            }
+            strokePaint.color = when {
+                latched || pressed -> Color.WHITE
+                else               -> 0x66FFFFFF
+            }
+            strokePaint.strokeWidth = if (latched || pressed) 3f else 2f
 
-            if (b.pill) {
-                val rw = r * 1.45f
-                val rh = r * 0.85f
+            if (b.roundedRect) {
+                val rw = r * 1.48f
+                val rh = r * 0.90f
                 rect.set(cx - rw, cy - rh, cx + rw, cy + rh)
-                c.drawRoundRect(rect, rh, rh, fillPaint)
-                c.drawRoundRect(rect, rh, rh, strokePaint)
+                val cr = rh * 0.42f
+                c.drawRoundRect(rect, cr, cr, fillPaint)
+                c.drawRoundRect(rect, cr, cr, strokePaint)
             } else {
                 c.drawCircle(cx, cy, r, fillPaint)
                 c.drawCircle(cx, cy, r, strokePaint)
             }
 
-            textPaint.color = if (pressed) Color.WHITE else b.accent
-            textPaint.textSize = r * (if (b.label.length > 1) 0.78f else 0.96f)
+            textPaint.color = if (latched || pressed) Color.WHITE else 0xDDFFFFFF.toInt()
+            textPaint.textSize = r * (when {
+                b.label.length >= 4 -> 0.52f
+                b.label.length >= 3 -> 0.58f
+                else                -> 0.76f
+            })
             val ty = cy - (textPaint.descent() + textPaint.ascent()) / 2f
             c.drawText(b.label, cx, ty, textPaint)
         }
@@ -139,11 +161,18 @@ class M5TouchOverlay(
                 val y = ev.getY(idx)
                 val hit = findNearest(x, y, w, h, unit)
                 when {
-                    hit != -1 -> { btnPointers[pid] = hit; changed = true }
-                    joyPid == -1 && x < w * 0.30f && y > h * 0.45f -> {
+                    hit != null -> {
+                        if (hit.toggle) {
+                            toggledMask = toggledMask xor (1 shl hit.bit)
+                        } else {
+                            btnPointers[pid] = hit.bit
+                        }
+                        changed = true
+                    }
+                    joyPid == -1 && x < w * 0.28f && y > h * 0.48f -> {
                         joyPid = pid; updateJoy(x, y, jcx, jcy, jr); changed = true
                     }
-                    camPid == -1 && x > w * 0.48f && y > h * 0.18f -> {
+                    camPid == -1 && x > w * 0.45f && y > h * 0.16f -> {
                         camPid = pid; camLastX = x; camLastY = y
                     }
                 }
@@ -162,7 +191,8 @@ class M5TouchOverlay(
                         }
                         btnPointers.containsKey(p) -> {
                             val hit = findNearest(x, y, w, h, unit)
-                            if (hit != -1) btnPointers[p] = hit else btnPointers.remove(p)
+                            if (hit != null && !hit.toggle) btnPointers[p] = hit.bit
+                            else if (hit == null) btnPointers.remove(p)
                             changed = true
                         }
                     }
@@ -182,7 +212,7 @@ class M5TouchOverlay(
             }
         }
 
-        var mask = 0
+        var mask = toggledMask
         for (bit in btnPointers.values) mask = mask or (1 shl bit)
         if (changed || mask != activeMask) {
             activeMask = mask
@@ -209,17 +239,17 @@ class M5TouchOverlay(
         }
     }
 
-    private fun findNearest(x: Float, y: Float, w: Float, h: Float, unit: Float): Int {
-        var bestBit = -1
+    private fun findNearest(x: Float, y: Float, w: Float, h: Float, unit: Float): PadBtn? {
+        var best: PadBtn? = null
         var bestDist = Float.MAX_VALUE
         for (b in buttons) {
             val d = hypot(x - b.rx * w, y - b.ry * h)
-            val hitR = b.rad * unit * (if (b.pill) 1.5f else 1.32f)
+            val hitR = b.rad * unit * (if (b.roundedRect) 1.55f else 1.28f)
             if (d <= hitR && d < bestDist) {
                 bestDist = d
-                bestBit = b.bit
+                best = b
             }
         }
-        return bestBit
+        return best
     }
 }
