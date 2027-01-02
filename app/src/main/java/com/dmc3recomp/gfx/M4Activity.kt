@@ -33,6 +33,10 @@ class M4Activity : AppCompatActivity(), SurfaceHolder.Callback {
     private var padMask = 0
     private var padLx = 0
     private var padLy = 0
+    private var touchLx = 0
+    private var touchLy = 0
+    private var touchRx = 0
+    private var touchRy = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -44,8 +48,10 @@ class M4Activity : AppCompatActivity(), SurfaceHolder.Callback {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         // Stylized 16-button custom DMC3-style touch HUD
-        touchOverlay = M5TouchOverlay(this) { btns, _, _, _, _ ->
+        touchOverlay = M5TouchOverlay(this) { btns, lx, ly, rx, ry ->
             touchMask = btns
+            touchLx = lx; touchLy = ly
+            touchRx = rx; touchRy = ry
             pushInput()
         }
         root.addView(touchOverlay, FrameLayout.LayoutParams(
