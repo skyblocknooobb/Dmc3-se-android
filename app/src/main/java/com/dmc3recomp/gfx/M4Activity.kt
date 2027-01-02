@@ -1,20 +1,17 @@
 package com.dmc3recomp.gfx
 
 import android.content.Intent
-import android.graphics.Color
-import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.*
-import android.widget.Button
 import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import org.json.JSONObject
 import java.io.File
@@ -22,7 +19,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class M4Activity : AppCompatActivity(), SurfaceHolder.Callback {
     private lateinit var surfaceView: SurfaceView
-    private lateinit var hudText: TextView
     private lateinit var touchOverlay: M5TouchOverlay
     private val mainHandler = Handler(Looper.getMainLooper())
     private val workDir by lazy { File(filesDir, "m4/run_${System.currentTimeMillis()}").apply { mkdirs() } }
@@ -38,6 +34,10 @@ class M4Activity : AppCompatActivity(), SurfaceHolder.Callback {
     private var touchRx = 0
     private var touchRy = 0
 
+    private var lastPollFrames = -1L
+    private var lastPollTime = 0L
+    private var smoothedFps = 0f
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val root = FrameLayout(this)
@@ -47,57 +47,35 @@ class M4Activity : AppCompatActivity(), SurfaceHolder.Callback {
         root.addView(surfaceView, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-        // Stylized 16-button custom DMC3-style touch HUD
-        touchOverlay = M5TouchOverlay(this) { btns, lx, ly, rx, ry ->
-            touchMask = btns
-            touchLx = lx; touchLy = ly
-            touchRx = rx; touchRy = ry
-            pushInput()
-        }
+        touchOverlay = M5TouchOverlay(
+            context = this,
+            onInput = { btns, lx, ly, rx, ry ->
+                touchMask = btns
+                touchLx = lx; touchLy = ly
+                touchRx = rx; touchRy = ry
+                pushInput()
+            },
+            onStop = { shutdownAndKill() }
+        )
         root.addView(touchOverlay, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-
-        // Compact top-right strip (away from status bar clock)
-        val bar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(0x88000000.toInt())
-            setPadding(16, 8, 16, 8)
-        }
-        hudText = TextView(this).apply {
-            setTextColor(Color.WHITE)
-            typeface = Typeface.MONOSPACE
-            textSize = 10f
-            text = "M5 DMC3SE"
-        }
-        val hudBtn = Button(this).apply {
-            text = "HUD"
-            textSize = 10f
-            setOnClickListener {
-                touchOverlay.visibility = if (touchOverlay.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-            }
-        }
-        val stopBtn = Button(this).apply {
-            text = "Stop"
-            textSize = 10f
-            setOnClickListener { shutdownAndKill() }
-        }
-        bar.addView(hudText)
-        bar.addView(hudBtn)
-        bar.addView(stopBtn)
-        val barLp = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.TOP or Gravity.CENTER_HORIZONTAL
-        ).apply { topMargin = 20 }
-        root.addView(bar, barLp)
 
         setContentView(root)
     }
 
     private fun pushInput() {
-        runCatching { val outLx = if (touchLx != 0 || touchLy != 0) touchLx else padLx
-        val outLy = if (touchLx != 0 || touchLy != 0) touchLy else padLy
-        NativeM4.nativeSetInput(touchMask or padMask, outLx, outLy, touchRx, touchRy) }
+        runCatching {
+            val outLx = if (touchLx != 0 || touchLy != 0) touchLx else padLx
+            val outLy = if (touchLx != 0 || touchLy != 0) touchLy else padLy
+            NativeM4.nativeSetInput(touchMask or padMask, outLx, outLy, touchRx, touchRy)
+        }
+    }
+
+    private fun updateStatus(message: String, toast: Boolean = false) {
+        touchOverlay.setStatusMessage(message)
+        if (toast && message.isNotEmpty()) {
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun keyBit(keyCode: Int): Int = when (keyCode) {
@@ -176,7 +154,7 @@ class M4Activity : AppCompatActivity(), SurfaceHolder.Callback {
     override fun surfaceCreated(holder: SurfaceHolder) {
         if (!started.compareAndSet(false, true)) return
         if (!Environment.isExternalStorageManager()) {
-            hudText.text = "Grant All files access, reopen M4"
+            updateStatus("Grant All files access, reopen M4", toast = true)
             startActivity(Intent(
                 Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
                 Uri.parse("package:$packageName")
@@ -188,19 +166,20 @@ class M4Activity : AppCompatActivity(), SurfaceHolder.Callback {
         Thread.setDefaultUncaughtExceptionHandler { _, e ->
             runCatching { lf.appendText("KOTLIN CRASH: ${e.stackTraceToString()}\n") }
         }
-        hudText.text = "Preparing..."
+        updateStatus("Preparing...")
         Thread {
             val soFile = resolveGameSo()
             val exeFile = resolveExe()
             mainHandler.post {
                 if (stopping.get()) return@post
-                if (!soFile.exists()) { hudText.text = "Put libdmc3game.so in Download/"; return@post }
-                if (!exeFile.exists()) { hudText.text = "Missing: ${exeFile.absolutePath}"; return@post }
+                if (!soFile.exists()) { updateStatus("Put libdmc3game.so in Download/", toast = true); return@post }
+                if (!exeFile.exists()) { updateStatus("Missing: ${exeFile.absolutePath}", toast = true); return@post }
                 val ok = NativeM4.nativeStart(
                     holder.surface, soFile.absolutePath, exeFile.absolutePath,
                     workDir.absolutePath, 854, 480
                 )
-                if (!ok) { hudText.text = "ERR: ${NativeM4.nativeStatus()}"; return@post }
+                if (!ok) { updateStatus("ERR: ${NativeM4.nativeStatus()}", toast = true); return@post }
+                updateStatus("")
                 startPollLoop()
             }
         }.start()
@@ -216,7 +195,16 @@ class M4Activity : AppCompatActivity(), SurfaceHolder.Callback {
                 val obj = JSONObject(NativeM4.nativeStatus())
                 val stage = obj.optString("stage", "?")
                 val frames = obj.optLong("frames", 0)
-                hudText.text = "$stage | f=$frames"
+                val running = obj.optBoolean("running", false)
+                val now = SystemClock.elapsedRealtime()
+                if (lastPollFrames >= 0 && now > lastPollTime) {
+                    val inst = (frames - lastPollFrames).coerceAtLeast(0L).toFloat() *
+                        1000f / (now - lastPollTime)
+                    smoothedFps = if (smoothedFps == 0f) inst else smoothedFps * 0.65f + inst * 0.35f
+                }
+                lastPollFrames = frames
+                lastPollTime = now
+                touchOverlay.updateTelemetry(stage, frames, smoothedFps, running)
                 mainHandler.postDelayed(this, 400)
             }
         }
