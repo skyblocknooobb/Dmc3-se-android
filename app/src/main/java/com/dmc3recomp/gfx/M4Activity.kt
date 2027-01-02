@@ -95,7 +95,9 @@ class M4Activity : AppCompatActivity(), SurfaceHolder.Callback {
     }
 
     private fun pushInput() {
-        runCatching { NativeM4.nativeSetInput(touchMask or padMask, padLx, padLy, 0, 0) }
+        runCatching { val outLx = if (touchLx != 0 || touchLy != 0) touchLx else padLx
+        val outLy = if (touchLx != 0 || touchLy != 0) touchLy else padLy
+        NativeM4.nativeSetInput(touchMask or padMask, outLx, outLy, touchRx, touchRy) }
     }
 
     private fun keyBit(keyCode: Int): Int = when (keyCode) {
