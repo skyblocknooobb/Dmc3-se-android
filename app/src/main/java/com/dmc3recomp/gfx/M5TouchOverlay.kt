@@ -7,6 +7,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.view.MotionEvent
@@ -146,6 +147,7 @@ class M5TouchOverlay(
     private val sansBold = Typeface.create("sans-serif-condensed", Typeface.BOLD)
     private val mono = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
     private val rect = RectF()
+    private val textBounds = Rect()
 
     fun updateTelemetry(stage: String, frames: Long, fps: Float, running: Boolean) {
         telemetryStage = stage
@@ -270,9 +272,11 @@ class M5TouchOverlay(
         c: Canvas, text: String, cx: Float, cy: Float, size: Float, color: Int,
         bold: Boolean = false, monoFont: Boolean = false
     ) {
-        configureMenuText(size, color, Paint.Align.CENTER, bold, monoFont)
-        val fm = menuText.fontMetrics
-        c.drawText(text, cx, cy - (fm.ascent + fm.descent) / 2f, menuText)
+        configureMenuText(size, color, Paint.Align.LEFT, bold, monoFont)
+        menuText.getTextBounds(text, 0, text.length, textBounds)
+        val x = cx - (textBounds.left + textBounds.right) / 2f
+        val baseline = cy - (textBounds.top + textBounds.bottom) / 2f
+        c.drawText(text, x, baseline, menuText)
     }
 
     private fun pullTabRadius(unit: Float): Float = unit * 0.086f
@@ -286,14 +290,14 @@ class M5TouchOverlay(
     private fun tabHitTest(x: Float, y: Float, w: Float, h: Float, unit: Float): Boolean {
         val r = pullTabRadius(unit)
         if (menuState == MenuState.DOCKED || menuProgress < 0.05f) {
-            if (y < 0f || y > r * 1.25f) return false
+            if (y < 0f || y > r * 1.38f) return false
             val dx = x - w / 2f
-            val rr = r * 1.14f
+            val rr = r * 1.26f
             return dx * dx + y * y <= rr * rr
         }
         val cy = pullTabCenterY(unit)
         val sc = 0.94f + 0.06f * menuProgress.coerceAtMost(1.08f)
-        val rr = r * sc * 1.12f
+        val rr = r * sc * 1.24f
         val dx = x - w / 2f
         val dy = y - cy
         return dx * dx + dy * dy <= rr * rr
@@ -317,7 +321,7 @@ class M5TouchOverlay(
         strokePaint.strokeWidth = lerp(unit * 0.0022f, unit * 0.0032f, alphaP)
         c.drawCircle(w / 2f, cy, radius, strokePaint)
 
-        val labelCenterY = lerp(r * 0.55f, cy, alphaP)
+        val labelCenterY = lerp(radius * 0.46f, cy, alphaP)
         drawMenuTextCentered(
             c, "DMC3", w / 2f, labelCenterY, radius * 0.42f,
             Color.argb(textAlpha, 255, 255, 255), bold = true
