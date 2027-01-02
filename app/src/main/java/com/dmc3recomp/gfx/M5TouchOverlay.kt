@@ -307,9 +307,9 @@ class M5TouchOverlay(
         val scale = 0.94f + 0.06f * p.coerceAtMost(1.08f)
         val radius = r * scale
 
-        val fillAlpha = lerp(0x66f, 0xCCf, alphaP).toInt()
-        val strokeAlpha = lerp(0x55f, 0xCCf, alphaP).toInt()
-        val textAlpha = lerp(0xAAf, 0xFFf, alphaP).toInt()
+        val fillAlpha = lerp(102f, 204f, alphaP).toInt()
+        val strokeAlpha = lerp(85f, 204f, alphaP).toInt()
+        val textAlpha = lerp(170f, 255f, alphaP).toInt()
 
         fillPaint.color = Color.argb(fillAlpha, 10, 10, 12)
         c.drawCircle(w / 2f, cy, radius, fillPaint)
@@ -364,7 +364,7 @@ class M5TouchOverlay(
         val p = panelProgress.coerceIn(0f, 1f)
         if (p <= 0f) return
         menuPaint.style = Paint.Style.FILL
-        menuPaint.color = Color.argb((0x70f * p).toInt(), 0, 0, 0)
+        menuPaint.color = Color.argb((112f * p).toInt(), 0, 0, 0)
         c.drawRect(0f, 0f, w, h, menuPaint)
 
         val geo = panelGeo(w, h)
@@ -524,7 +524,7 @@ class M5TouchOverlay(
         menuPaint.style = Paint.Style.FILL
         menuPaint.color = if (pressed) 0x33FFFFFF else 0x16FFFFFF
         c.drawRoundRect(h, corner, corner, menuPaint)
-        menuStroke.color = if (pressed) 0xAAFFFFFF else 0x2FFFFFFF
+        menuStroke.color = if (pressed) 0xAAFFFFFF.toInt() else 0x2FFFFFFF
         menuStroke.strokeWidth = max(1.2f, panelH * 0.0022f)
         c.drawRoundRect(h, corner, corner, menuStroke)
 
@@ -535,7 +535,7 @@ class M5TouchOverlay(
         )
         drawMenuTextVCentered(
             c, "Joystick, buttons, swipe", textX, h.top + h.height() * 0.68f,
-            h.height() * 0.16f, 0x88FFFFFF
+            h.height() * 0.16f, 0x88FFFFFF.toInt()
         )
 
         val pillW = h.height() * 1.25f
@@ -567,7 +567,7 @@ class M5TouchOverlay(
         menuPaint.style = Paint.Style.FILL
         menuPaint.color = if (pressed) 0x55FFFFFF else 0x16FFFFFF
         c.drawRoundRect(b, corner, corner, menuPaint)
-        menuStroke.color = if (pressed) Color.WHITE else 0xAAFFFFFF
+        menuStroke.color = if (pressed) Color.WHITE else 0xAAFFFFFF.toInt()
         menuStroke.strokeWidth = max(1.5f, panelH * 0.0028f)
         c.drawRoundRect(b, corner, corner, menuStroke)
         drawMenuTextCentered(c, "STOP", b.centerX(), b.centerY(), b.height() * 0.34f, Color.WHITE, bold = true)
@@ -594,7 +594,7 @@ class M5TouchOverlay(
         val cx = content.centerX()
         val cy = content.centerY()
         drawMenuTextCentered(c, "COMING SOON", cx, cy - panelH * 0.03f, panelH * 0.048f, 0xCCFFFFFF.toInt(), bold = true)
-        drawMenuTextCentered(c, desc, cx, cy + panelH * 0.045f, panelH * 0.028f, 0x88FFFFFF)
+        drawMenuTextCentered(c, desc, cx, cy + panelH * 0.045f, panelH * 0.028f, 0x88FFFFFF.toInt())
     }
 
     private fun drawCloseButton(c: Canvas, r: RectF, panelH: Float) {
